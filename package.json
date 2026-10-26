@@ -1,0 +1,26 @@
+{
+  "name": "metadata-generator-microstock",
+  "version": "1.0.0",
+  "description": "World-class AI Metadata Generator for Adobe Stock, Shutterstock, and Vecteezy",
+  "private": true,
+  "scripts": {
+    "start": "node server/index.js",
+    "dev:server": "node --watch server/index.js",
+    "dev:client": "npm --prefix client run dev",
+    "dev": "concurrently \"npm run dev:server\" \"npm run dev:client\""
+  },
+  "keywords": [
+    "adobe-stock",
+    "shutterstock",
+    "vecteezy",
+    "metadata",
+    "iptc",
+    "groq",
+    "gemini"
+  ],
+  "author": "",
+  "license": "ISC",
+  "devDependencies": {
+    "concurrently": "^10.0.6"
+  }
+}
