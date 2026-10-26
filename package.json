@@ -5,6 +5,7 @@
   "private": true,
   "scripts": {
     "start": "node server/index.js",
+    "build": "npm --prefix client run build",
     "dev:server": "node --watch server/index.js",
     "dev:client": "npm --prefix client run dev",
     "dev": "concurrently \"npm run dev:server\" \"npm run dev:client\""

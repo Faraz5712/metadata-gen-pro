@@ -18,6 +18,14 @@ This automatically starts both the local backend server and Vite frontend, and o
 
 ---
 
+## ☁️ Cloud Hosting (Render)
+
+The repository includes a `render.yaml` Blueprint for deploying both the React app and its API server as one service. In Render, create a new Blueprint and connect this GitHub repository; Render will build and deploy the `master` branch. The free service may take a short time to wake after being idle.
+
+No AI key is bundled with the deployment. After opening the hosted app, add your own Groq, Gemini, or OpenAI key in **Settings**. Keys entered there are kept in your browser and sent to the server only when you use the related feature.
+
+---
+
 ## 🌟 Key Features
 
 ### 1. Visual Drag & Drop Ingestion

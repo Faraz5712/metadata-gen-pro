@@ -2,6 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import multer from 'multer';
 import dotenv from 'dotenv';
+import { existsSync } from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { generateMetadataWithGroq, checkGroqQuota } from './services/groqService.js';
@@ -818,6 +819,16 @@ app.post('/api/tracker/cross-site/asset', async (req, res) => {
     console.error('Cross-Site Asset Scan Error:', error);
     res.status(500).json({ error: error.message || 'Failed to scan asset for cross-site duplicates' });
   }
+});
+
+const clientDistPath = path.resolve(__dirname, '../client/dist');
+app.use(express.static(clientDistPath));
+app.get('*', (req, res) => {
+  const indexPath = path.join(clientDistPath, 'index.html');
+  if (req.path.startsWith('/api/') || !existsSync(indexPath)) {
+    return res.status(404).json({ error: 'Not found' });
+  }
+  res.sendFile(indexPath);
 });
 
 app.listen(PORT, () => {
