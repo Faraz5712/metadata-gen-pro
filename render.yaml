@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: metadata-gen-pro
+    name: meta-fz
     runtime: node
     plan: free
     buildCommand: npm ci && npm --prefix server ci && npm --prefix client ci && npm run build
