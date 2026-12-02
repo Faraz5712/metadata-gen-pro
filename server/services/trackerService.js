@@ -13,6 +13,29 @@ const HEADERS = {
   'Accept': 'application/json'
 };
 
+function createAdobeProviderError(status) {
+  const error = new Error(
+    status === 402
+      ? 'Adobe Stock analytics provider returned 402 Payment Required. Its data service requires paid access.'
+      : `Adobe Stock analytics provider returned HTTP ${status}.`
+  );
+  error.statusCode = 502;
+  return error;
+}
+
+function createAdobeRequestHeaders(apiKey, authMethod) {
+  const key = String(apiKey || '').trim();
+  if (!key) return HEADERS;
+
+  if (authMethod === 'x-api-key') {
+    return { ...HEADERS, 'x-api-key': key };
+  }
+  if (authMethod === 'bearer') {
+    return { ...HEADERS, Authorization: `Bearer ${key}` };
+  }
+  throw new Error('Unsupported Adobe Stock provider API key authentication method.');
+}
+
 /**
  * Extracts clean ID from raw user input (handles full Adobe Stock URLs or raw numbers)
  */
@@ -91,6 +114,8 @@ export async function searchTracker({
   maxPages = 3,
   sstkKey = '',
   sstkSecret = '',
+  adobeApiKey = '',
+  adobeApiKeyAuth = 'bearer',
   sort = 'popular'
 }) {
   const cleanInput = query.trim();
@@ -124,13 +149,14 @@ export async function searchTracker({
 
   // Default: Adobe Stock Tracker
   const cleanId = extractIdFromInput(cleanInput);
+  const adobeHeaders = createAdobeRequestHeaders(adobeApiKey, adobeApiKeyAuth);
 
   if (mode === 'creator') {
-    return await trackContributor(cleanId, maxPages);
+    return await trackContributor(cleanId, maxPages, adobeHeaders);
   } else if (mode === 'asset') {
-    return await trackSingleAsset(cleanId);
+    return await trackSingleAsset(cleanId, adobeHeaders);
   } else {
-    return await trackKeywords(cleanInput);
+    return await trackKeywords(cleanInput, adobeHeaders);
   }
 }
 
@@ -153,7 +179,7 @@ function dedupeById(list) {
 /**
  * Track Adobe Stock Contributor Portfolio (fetches up to 300 assets across pages)
  */
-async function trackContributor(creatorId, maxPages = 3) {
+async function trackContributor(creatorId, maxPages = 3, headers = HEADERS) {
   const allFiles = [];
   let creatorName = 'Unknown Contributor';
   let totalPortfolioCount = 0;
@@ -164,8 +190,11 @@ async function trackContributor(creatorId, maxPages = 3) {
   for (const offset of offsets) {
     try {
       const url = `${BASE_API}?creator_id=${encodeURIComponent(creatorId)}&limit=100&offset=${offset}`;
-      const res = await fetch(url, { headers: HEADERS });
+      const res = await fetch(url, { headers });
       if (!res.ok) {
+        if (res.status === 402 || allFiles.length === 0) {
+          throw createAdobeProviderError(res.status);
+        }
         console.warn(`Contributor fetch offset ${offset} failed with status: ${res.status}`);
         break;
       }
@@ -183,6 +212,7 @@ async function trackContributor(creatorId, maxPages = 3) {
 
       if (data.files.length < 100) break; // Reached end of portfolio
     } catch (err) {
+      if (err.statusCode) throw err;
       console.error(`Error scanning contributor offset ${offset}:`, err);
       break;
     }
@@ -223,11 +253,11 @@ async function trackContributor(creatorId, maxPages = 3) {
 /**
  * Track Adobe Stock Keywords
  */
-async function trackKeywords(keyword) {
+async function trackKeywords(keyword, headers = HEADERS) {
   const url = `${BASE_API}?q=${encodeURIComponent(keyword)}&limit=100&offset=0`;
-  const res = await fetch(url, { headers: HEADERS });
+  const res = await fetch(url, { headers });
   if (!res.ok) {
-    throw new Error(`Keyword search failed with status ${res.status}`);
+    throw createAdobeProviderError(res.status);
   }
   const data = await res.json();
   if (!data.found || !Array.isArray(data.files)) {
@@ -262,11 +292,11 @@ async function trackKeywords(keyword) {
 /**
  * Track Adobe Stock Single Asset
  */
-async function trackSingleAsset(assetId) {
+async function trackSingleAsset(assetId, headers = HEADERS) {
   const url = `${BASE_API}?id=${encodeURIComponent(assetId)}`;
-  const res = await fetch(url, { headers: HEADERS });
+  const res = await fetch(url, { headers });
   if (!res.ok) {
-    throw new Error(`Asset lookup failed with status ${res.status}`);
+    throw createAdobeProviderError(res.status);
   }
   const data = await res.json();
   if (!data.found || !data.assetId) {

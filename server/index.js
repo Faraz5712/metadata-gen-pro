@@ -612,17 +612,29 @@ app.post('/api/tracker/search', async (req, res) => {
       maxPages = 3,
       sstkKey = '',
       sstkSecret = '',
+      adobeApiKey = '',
+      adobeApiKeyAuth = 'bearer',
       sort = 'popular'
     } = req.body;
 
     if (!query || !query.trim()) {
       return res.status(400).json({ error: 'Please enter a search query, Contributor ID/Username, or Asset ID.' });
     }
-    const result = await searchTracker({ platform, mode, query, maxPages, sstkKey, sstkSecret, sort });
+    const result = await searchTracker({
+      platform,
+      mode,
+      query,
+      maxPages,
+      sstkKey,
+      sstkSecret,
+      adobeApiKey,
+      adobeApiKeyAuth,
+      sort
+    });
     res.json({ success: true, ...result });
   } catch (error) {
     console.error('Tracker Search Error:', error);
-    res.status(500).json({ error: error.message || 'Failed to search stock tracker' });
+    res.status(error.statusCode || 500).json({ error: error.message || 'Failed to search stock tracker' });
   }
 });
 

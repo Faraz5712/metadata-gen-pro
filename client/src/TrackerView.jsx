@@ -50,6 +50,8 @@ export default function TrackerView({ onImportToStudio, onCreatePrompt, showNoti
   const [isLoading, setIsLoading] = useState(false);
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
+  const adobeContributorId =
+    query.match(/contributor\/(\d+)/i)?.[1] || (/^\d+$/.test(query.trim()) ? query.trim() : null);
 
   // Sorting and Filtering
   const [sortBy, setSortBy] = useStoredState('meta_tracker_sort', 'downloads-desc'); // 'downloads-desc' | 'recent' | 'last-download' | 'top-image' | 'downloads-asc' | 'title-asc'
@@ -107,6 +109,9 @@ export default function TrackerView({ onImportToStudio, onCreatePrompt, showNoti
   const [sstkKey, setSstkKey] = useState(() => localStorage.getItem('meta_stock_sstk_key') || '');
   const [sstkSecret, setSstkSecret] = useState(() => localStorage.getItem('meta_stock_sstk_secret') || '');
   const [showSstkConfig, setShowSstkConfig] = useState(false);
+  const [adobeApiKey, setAdobeApiKey] = useState(() => localStorage.getItem('meta_stock_adobe_provider_key') || '');
+  const [adobeApiKeyAuth, setAdobeApiKeyAuth] = useStoredState('meta_stock_adobe_provider_key_auth', 'bearer');
+  const [showAdobeApiConfig, setShowAdobeApiConfig] = useState(false);
 
   // Adobe Stock Revenue & Velocity Custom Controls
   const [royaltyRate, setRoyaltyRate] = useStoredState('meta_tracker_royalty', 0.75); // $0.75 / download standard average
@@ -188,6 +193,18 @@ export default function TrackerView({ onImportToStudio, onCreatePrompt, showNoti
     setShowSstkConfig(false);
   };
 
+  const saveAdobeApiKey = (newKey) => {
+    const trimmedKey = newKey.trim();
+    setAdobeApiKey(trimmedKey);
+    if (trimmedKey) {
+      localStorage.setItem('meta_stock_adobe_provider_key', trimmedKey);
+    } else {
+      localStorage.removeItem('meta_stock_adobe_provider_key');
+    }
+    showNotice?.('Adobe Stock provider API key saved in this browser.', 'success');
+    setShowAdobeApiConfig(false);
+  };
+
   const handleSearch = async (overrideQuery, overrideMode, overridePlatform) => {
     let q = (overrideQuery !== undefined ? overrideQuery : query).trim();
     let m = overrideMode || mode;
@@ -239,6 +256,7 @@ export default function TrackerView({ onImportToStudio, onCreatePrompt, showNoti
           maxPages,
           sstkKey,
           sstkSecret,
+          ...(p === 'adobe' ? { adobeApiKey, adobeApiKeyAuth } : {}),
           sort: sortBy === 'recent' ? 'newest' : 'popular'
         })
       });
@@ -745,6 +763,25 @@ export default function TrackerView({ onImportToStudio, onCreatePrompt, showNoti
               {sstkKey ? 'API Key Configured' : 'Configure Free API Key'}
             </button>
           )}
+          {platform === 'adobe' && (
+            <button
+              onClick={() => setShowAdobeApiConfig(!showAdobeApiConfig)}
+              className="btn btn-secondary"
+              style={{
+                padding: '6px 12px',
+                fontSize: '0.78rem',
+                borderRadius: '16px',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                color: adobeApiKey ? '#34d399' : '#f59e0b',
+                borderColor: adobeApiKey ? 'rgba(16, 185, 129, 0.4)' : 'rgba(245, 158, 11, 0.4)'
+              }}
+            >
+              <Key size={13} />
+              {adobeApiKey ? 'Provider API Key Configured' : 'Add Provider API Key (Optional)'}
+            </button>
+          )}
         </div>
 
         <div>
@@ -860,6 +897,86 @@ export default function TrackerView({ onImportToStudio, onCreatePrompt, showNoti
               </button>
               <button onClick={() => saveSstkKeys(sstkKey, sstkSecret)} className="btn btn-primary" style={{ padding: '6px 18px', fontSize: '0.78rem' }}>
                 Save Credentials
+              </button>
+            </div>
+          </div>
+        )}
+
+        {showAdobeApiConfig && (
+          <div
+            className="glass-panel"
+            style={{
+              width: '100%',
+              maxWidth: '680px',
+              padding: '20px',
+              borderRadius: '14px',
+              background: 'rgba(15, 23, 42, 0.85)',
+              border: '1px solid rgba(56, 189, 248, 0.35)',
+              textAlign: 'left',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '12px'
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#38bdf8', fontWeight: 700, fontSize: '0.9rem' }}>
+              <Key size={16} />
+              Adobe Stock Data Provider API Key
+            </div>
+
+            <p style={{ fontSize: '0.8rem', color: 'var(--text-dim)', margin: 0 }}>
+              Optional. Use only if your data provider supplied an API key and told you which authentication method to use.
+              The key is saved in this browser and sent to the provider through the app server for Adobe searches.
+              Adding a key does not purchase a subscription or guarantee access.
+            </p>
+
+            <div>
+              <label style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>Provider API Key</label>
+              <input
+                type="password"
+                value={adobeApiKey}
+                onChange={(e) => setAdobeApiKey(e.target.value)}
+                placeholder="Paste provider-issued API key..."
+                autoComplete="new-password"
+                style={{
+                  width: '100%',
+                  padding: '8px 12px',
+                  borderRadius: '8px',
+                  background: 'rgba(10, 14, 25, 0.9)',
+                  border: '1px solid var(--border-subtle)',
+                  color: '#fff',
+                  fontSize: '0.82rem',
+                  marginTop: '4px'
+                }}
+              />
+            </div>
+
+            <div>
+              <label style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>Authentication method from provider documentation</label>
+              <select
+                value={adobeApiKeyAuth}
+                onChange={(e) => setAdobeApiKeyAuth(e.target.value)}
+                style={{
+                  width: '100%',
+                  padding: '8px 12px',
+                  borderRadius: '8px',
+                  background: 'rgba(10, 14, 25, 0.9)',
+                  border: '1px solid var(--border-subtle)',
+                  color: '#fff',
+                  fontSize: '0.82rem',
+                  marginTop: '4px'
+                }}
+              >
+                <option value="bearer">Authorization: Bearer</option>
+                <option value="x-api-key">x-api-key header</option>
+              </select>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '4px' }}>
+              <button onClick={() => setShowAdobeApiConfig(false)} className="btn btn-secondary" style={{ padding: '6px 14px', fontSize: '0.78rem' }}>
+                Cancel
+              </button>
+              <button onClick={() => saveAdobeApiKey(adobeApiKey)} className="btn btn-primary" style={{ padding: '6px 18px', fontSize: '0.78rem' }}>
+                Save API Key
               </button>
             </div>
           </div>
@@ -1234,10 +1351,22 @@ export default function TrackerView({ onImportToStudio, onCreatePrompt, showNoti
             fontSize: '0.9rem',
             display: 'flex',
             alignItems: 'center',
+            flexWrap: 'wrap',
             gap: '10px'
           }}
         >
           <span>⚠️ {error}</span>
+          {platform === 'adobe' && mode === 'creator' && adobeContributorId && (
+            <a
+              href={`https://stock.adobe.com/contributor/${adobeContributorId}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn btn-secondary"
+              style={{ color: '#f8fafc', fontSize: '0.8rem', padding: '6px 12px' }}
+            >
+              Open public Adobe profile
+            </a>
+          )}
         </div>
       )}
 
