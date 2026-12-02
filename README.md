@@ -30,6 +30,7 @@ No AI key is bundled with the deployment. After opening the hosted app, add your
 
 ### 1. Visual Drag & Drop Ingestion
 - Drag & drop small or medium batches of `.jpg`, `.jpeg`, `.png`, `.webp`, `.eps`, `.ai` files.
+- Choose whether each uploaded batch should be renamed to its metadata titles; keeping original filenames is selected by default, and exported CSVs use the matching filenames.
 - Visual thumbnail cards with instant status indicators.
 
 ### 2. Multi-AI Vision Engine
@@ -38,7 +39,8 @@ No AI key is bundled with the deployment. After opening the hosted app, add your
 - **OpenAI ChatGPT (Optional Alternative)**: Built-in support for `gpt-4o`, `gpt-4o-mini`, `gpt-4.1`, `gpt-4.1-mini`, `gpt-4-turbo`, `gpt-5` and `gpt-5-mini`. Use **Auto-Select** to let the app pick the best model available on your account.
 - **Switch Anytime**: Pick the engine from the **AI Engine Provider** dropdown in the Control Hub — Groq, Gemini, or OpenAI.
 - **API Key Vault**: Enter your keys directly inside the **Settings** modal in the UI. Groq, Gemini, and OpenAI keys can all be stored side by side and are kept in your local browser storage.
-- **Multi-Key Pools + Auto Failover**: Add **multiple API keys per engine**. Keys are tried top-to-bottom; when a key hits its rate limit (429 / quota exceeded) it is marked **Limit Reached** and the next active key is used automatically — no manual switching, batches keep running. Each key's remaining requests/tokens is shown live in the key manager, and last-used settings are restored on the next launch.
+- **Multi-Key Pools + Auto Failover**: Add **multiple API keys per engine**. In sequential mode, keys are tried top-to-bottom; when a key hits its rate limit (429 / quota exceeded) it is marked **Limit Reached** and the next active key is used automatically. Each key's remaining requests/tokens is shown live in the key manager, and last-used settings are restored on the next launch.
+- **Parallel Batch Generation**: Parallel mode processes up to one file per active API key at a time. Switch to sequential mode to use automatic key failover for each file.
 - **Server-side Fallback**: Keys can also be placed in `server/.env` as `GROQ_API_KEY`, `GEMINI_API_KEY`, or `OPENAI_API_KEY` (the UI key always wins).
 
 ### 3. The Adobe Stock Top 10 Priority Ranking
@@ -56,6 +58,8 @@ No AI key is bundled with the deployment. After opening the hosted app, add your
 - **Adobe Stock CSV**: Formatted to official schema (`Filename, Title, Keywords, Category, Releases`).
 - **Shutterstock CSV**: Formatted to official schema (`Filename, Description, Keywords, Categories, Illustration`).
 - **Vecteezy CSV**: Formatted to official schema (`Filename, Title, Description, Keywords, License`).
+- **Magnific CSV**: Formatted for Magnific (`Filename, Title, Tags, Prompt`).
+- **CSV-only ZIP**: Download separate Adobe Stock and Magnific CSVs without including the image files.
 
 ### 7. Adobe Stock Tracker + Cross-Site Duplicate Finder
 - Track any Adobe Stock contributor, keyword, or single asset, plus Shutterstock, Magnific/Freepik and **Europosters** catalogs.

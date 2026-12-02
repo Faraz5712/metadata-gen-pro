@@ -565,7 +565,7 @@ app.post('/api/embed-iptc', upload.single('image'), async (req, res) => {
   }
 });
 
-// 6. CSV Exporter for Adobe Stock, Shutterstock, Vecteezy
+// 6. CSV Exporter for Adobe Stock, Shutterstock, Vecteezy, and Magnific
 app.post('/api/export-csv', (req, res) => {
   try {
     const { platform = 'adobe', items = [] } = req.body;

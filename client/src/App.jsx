@@ -217,6 +217,7 @@ export default function App() {
   const [autoRenameFiles, setAutoRenameFiles] = useStoredState('meta_auto_rename', true);
   const [titleMode, setTitleMode] = useStoredState('meta_title_mode', 'fileTitle'); // 'fileTitle' (Keep & rename to file title) | 'aiTitle' (AI overwrites title)
   const [autoSyncPairs, setAutoSyncPairs] = useStoredState('meta_pair_sync', true); // Sync matching .jpg and .eps pairs
+  const [generationMode, setGenerationMode] = useStoredState('meta_generation_mode', 'parallel');
   const [activeTab, setActiveTab] = useStoredState('meta_active_tab', 'studio'); // 'studio' | 'tracker' | 'prompt'
   const [promptSeed, setPromptSeed] = useState(null);
   const [selectedAuditItem, setSelectedAuditItem] = useState(null);
@@ -262,13 +263,16 @@ export default function App() {
     const isVector = mediaType === 'vector';
     const originalBaseName = file.name.replace(/\.[^/.]+$/, '').trim().toLowerCase();
     const finalTitle = title || file.name.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' ');
-    const newFilename = generateCleanFilename(finalTitle, file.name, filenameFormat);
+    const newFilename = autoRenameFiles
+      ? generateCleanFilename(finalTitle, file.name, filenameFormat)
+      : file.name;
 
     const newItem = {
       id: Math.random().toString(36).substring(2, 9),
       file,
       originalFilename: file.name,
       originalBaseName,
+      renameEnabled: autoRenameFiles,
       filename: newFilename,
       size: (file.size / 1024 / 1024).toFixed(2) + ' MB',
       isVector,
@@ -307,6 +311,7 @@ export default function App() {
 
   const [isProcessingAll, setIsProcessingAll] = useState(false);
   const [isZipping, setIsZipping] = useState(false);
+  const [isCsvZipping, setIsCsvZipping] = useState(false);
   const [isCheckingQuota, setIsCheckingQuota] = useState(false);
   const [processingProgress, setProcessingProgress] = useState({ current: 0, total: 0 });
 
@@ -315,6 +320,8 @@ export default function App() {
   const [copiedId, setCopiedId] = useState(null);
   const [isDragging, setIsDragging] = useState(false);
   const [notification, setNotification] = useState(null);
+  const [pendingUploadFiles, setPendingUploadFiles] = useState(null);
+  const [renameUploadedFiles, setRenameUploadedFiles] = useState(false);
 
   const fileInputRef = useRef(null);
 
@@ -327,6 +334,22 @@ export default function App() {
   const showNotice = (text, type = 'info') => {
     setNotification({ text, type });
     setTimeout(() => setNotification(null), 4000);
+  };
+
+  const shouldRenameItem = (item) => item.renameEnabled ?? autoRenameFiles;
+
+  const requestUploadConfirmation = (files) => {
+    if (files.length > 0) {
+      setRenameUploadedFiles(false);
+      setPendingUploadFiles(files);
+    }
+  };
+
+  const confirmUpload = () => {
+    if (!pendingUploadFiles) return;
+    setAutoRenameFiles(renameUploadedFiles);
+    addFiles(pendingUploadFiles, renameUploadedFiles);
+    setPendingUploadFiles(null);
   };
 
   const updateProviderKey = (keyId, updates) => {
@@ -549,17 +572,18 @@ export default function App() {
     e.preventDefault();
     setIsDragging(false);
     if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-      addFiles(Array.from(e.dataTransfer.files));
+      requestUploadConfirmation(Array.from(e.dataTransfer.files));
     }
   };
 
   const handleFileInput = (e) => {
     if (e.target.files && e.target.files.length > 0) {
-      addFiles(Array.from(e.target.files));
+      requestUploadConfirmation(Array.from(e.target.files));
     }
+    e.target.value = '';
   };
 
-  const addFiles = (files) => {
+  const addFiles = (files, renameFiles = autoRenameFiles) => {
     const validExtensions = ['.jpg', '.jpeg', '.png', '.webp', '.eps', '.ai'];
     const newItems = [];
 
@@ -574,7 +598,7 @@ export default function App() {
       const previewUrl = isVector ? null : URL.createObjectURL(file);
       const originalBaseName = file.name.replace(/\.[^/.]+$/, '').trim().toLowerCase();
       const cleanTitle = file.name.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' ');
-      const newFilename = autoRenameFiles && cleanTitle
+      const newFilename = renameFiles && cleanTitle
         ? generateCleanFilename(cleanTitle, file.name, filenameFormat)
         : file.name;
 
@@ -715,6 +739,7 @@ export default function App() {
         file,
         originalFilename: file.name,
         originalBaseName, // Used for matching pairs like 14.jpg and 14.eps
+        renameEnabled: renameFiles,
         filename: newFilename,
         size: (file.size / 1024 / 1024).toFixed(2) + ' MB',
         isVector,
@@ -740,12 +765,12 @@ export default function App() {
   };
 
   // Generate metadata with automatic Pair Synchronization
-  const generateItemMetadata = async (item) => {
-    const keysToSend = keysForRequest;
+  const generateItemMetadata = async (item, assignedKey = null) => {
+    const keysToSend = assignedKey ? [assignedKey] : keysForRequest;
     if (keysToSend.length === 0) {
       setIsSettingsOpen(true);
       showNotice(`Please add at least one ${providerLabel} API key in Settings first.`, 'warning');
-      return;
+      return false;
     }
 
     // Determine current title - if companion exists and has title while this is empty, synchronize
@@ -760,7 +785,7 @@ export default function App() {
     }
 
     // At the exact moment user gives it to generate, ensure rename sits as current title!
-    const immediateFilename = autoRenameFiles && currentTitle
+    const immediateFilename = shouldRenameItem(item) && currentTitle
       ? generateCleanFilename(currentTitle, item.originalFilename || item.filename, filenameFormat)
       : item.filename;
 
@@ -771,7 +796,7 @@ export default function App() {
         const isPairedCompanion = autoSyncPairs && it.originalBaseName === item.originalBaseName;
 
         if (isTarget || isPairedCompanion) {
-          const companionFilename = autoRenameFiles && currentTitle
+          const companionFilename = shouldRenameItem(it) && currentTitle
             ? generateCleanFilename(currentTitle, it.originalFilename || it.filename, filenameFormat)
             : it.filename;
 
@@ -872,7 +897,7 @@ export default function App() {
           const isPairedCompanion = autoSyncPairs && it.originalBaseName === item.originalBaseName;
 
           if (isTarget || isPairedCompanion) {
-            const finalFilename = autoRenameFiles && finalTitle
+            const finalFilename = shouldRenameItem(it) && finalTitle
               ? generateCleanFilename(finalTitle, it.originalFilename || it.filename, filenameFormat)
               : it.filename;
 
@@ -900,10 +925,20 @@ export default function App() {
       }
 
       showNotice(`Generated & Synced matching pair for "${item.originalBaseName}"!`, 'success');
+      return true;
     } catch (err) {
       console.error(err);
-      updateItem(item.id, { status: 'error', error: err.message });
+      setItems((prev) =>
+        prev.map((it) => {
+          const isTarget = it.id === item.id;
+          const isPairedCompanion = autoSyncPairs && it.originalBaseName === item.originalBaseName;
+          return isTarget || isPairedCompanion
+            ? { ...it, status: 'error', error: err.message }
+            : it;
+        })
+      );
       showNotice(`Failed on ${item.filename}: ${err.message}`, 'error');
+      return false;
     }
   };
 
@@ -953,6 +988,7 @@ export default function App() {
 
   // Batch generate with smart pair prioritization
   const generateAll = async () => {
+    if (isProcessingAll) return;
     if (keysForRequest.length === 0) {
       setIsSettingsOpen(true);
       showNotice(`Please add at least one ${providerLabel} API key in Settings first.`, 'warning');
@@ -961,45 +997,78 @@ export default function App() {
 
     const pendingItems = items.filter((it) => it.status !== 'generating');
     if (pendingItems.length === 0) return;
+    const batchKeys = [...new Map(keysForRequest.map((key) => [key.value, key])).values()];
 
-    // Immediately set all pending items' filenames to their current titles right when starting batch generate!
-    if (autoRenameFiles) {
-      setItems((prev) =>
-        prev.map((it) => {
-          const title = (it.title || '').trim();
-          if (!title) return it;
-          return {
-            ...it,
-            filename: generateCleanFilename(title, it.originalFilename || it.filename, filenameFormat)
-          };
-        })
-      );
-    }
-
-    // Process raster images (.jpg/.png) first so they analyze visual art and auto-sync to .eps pairs
     const sortedQueue = [...pendingItems].sort((a, b) => {
       if (!a.isVector && b.isVector) return -1;
       if (a.isVector && !b.isVector) return 1;
       return 0;
     });
-
+    const workItems = [];
     const processedBaseNames = new Set();
-
-    for (let i = 0; i < sortedQueue.length; i++) {
-      const it = sortedQueue[i];
-      setProcessingProgress({ current: i + 1, total: sortedQueue.length });
-
-      // If its paired companion was already generated, it is already ready!
-      if (autoSyncPairs && processedBaseNames.has(it.originalBaseName)) {
-        continue;
-      }
-
-      await generateItemMetadata(it);
-      processedBaseNames.add(it.originalBaseName);
+    for (const item of sortedQueue) {
+      if (autoSyncPairs && processedBaseNames.has(item.originalBaseName)) continue;
+      workItems.push(item);
+      if (autoSyncPairs) processedBaseNames.add(item.originalBaseName);
     }
 
-    setIsProcessingAll(false);
-    showNotice('Batch processing and pair sync completed!', 'success');
+    setIsProcessingAll(true);
+    setProcessingProgress({ current: 0, total: workItems.length });
+    setItems((prev) =>
+      prev.map((it) => {
+        const title = (it.title || '').trim();
+        if (!shouldRenameItem(it) || !title) return it;
+        return {
+          ...it,
+          filename: generateCleanFilename(title, it.originalFilename || it.filename, filenameFormat)
+        };
+      })
+    );
+
+    let completed = 0;
+    let succeeded = 0;
+    let failed = 0;
+    const processItem = async (item, assignedKey = null) => {
+      const success = await generateItemMetadata(item, assignedKey);
+      completed += 1;
+      if (success) succeeded += 1;
+      else failed += 1;
+      setProcessingProgress({ current: completed, total: workItems.length });
+      return success;
+    };
+
+    try {
+      if (generationMode === 'parallel' && batchKeys.length > 1) {
+        let nextItemIndex = 0;
+        const workerKeys = batchKeys.slice(0, Math.min(batchKeys.length, workItems.length));
+        await Promise.all(workerKeys.map(async (key) => {
+          while (nextItemIndex < workItems.length) {
+            const item = workItems[nextItemIndex];
+            nextItemIndex += 1;
+            const success = await processItem(item, key);
+            if (!success) break;
+          }
+        }));
+      } else {
+        for (const item of workItems) {
+          await processItem(item);
+        }
+      }
+
+      const remaining = workItems.length - completed;
+      if (remaining > 0) {
+        showNotice(`Parallel batch paused after an API key error. ${remaining} file(s) remain unprocessed.`, 'warning');
+      } else if (failed > 0) {
+        showNotice(`Batch finished: ${succeeded} succeeded, ${failed} failed. Check the errors before retrying.`, 'warning');
+      } else {
+        showNotice('Batch processing and pair sync completed!', 'success');
+      }
+    } catch (err) {
+      console.error('Batch generation error:', err);
+      showNotice(`Batch generation stopped: ${err.message}`, 'error');
+    } finally {
+      setIsProcessingAll(false);
+    }
   };
 
   const embedIptc = async (item) => {
@@ -1056,6 +1125,34 @@ export default function App() {
     showNotice(`Downloaded: ${item.filename}`, 'success');
   };
 
+  const addMetadataCsvFilesToZip = async (zip, readyItems) => {
+    const csvItems = readyItems.map((it) => ({
+      filename: it.filename,
+      title: it.title,
+      description: it.description,
+      keywords: it.keywords,
+      adobeCategory: it.adobeCategory,
+      shutterstockCategory: it.shutterstockCategory,
+      assetType: it.assetType,
+      prompt: it.prompt,
+    }));
+
+    for (const { platform, filename } of [
+      { platform: 'adobe', filename: 'adobe_stock_metadata.csv' },
+      { platform: 'magnific', filename: 'magnific_stock_metadata.csv' }
+    ]) {
+      const res = await fetch('/api/export-csv', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ platform, items: csvItems }),
+      });
+      if (!res.ok) {
+        throw new Error(`Failed to generate ${platform} CSV (HTTP ${res.status})`);
+      }
+      zip.file(filename, await res.text());
+    }
+  };
+
   const downloadAllAsZip = async () => {
     const readyItems = items.filter((it) => it.keywords && it.keywords.length > 0);
     if (readyItems.length === 0) {
@@ -1064,7 +1161,7 @@ export default function App() {
     }
 
     setIsZipping(true);
-    showNotice('Packaging renamed files into ZIP...', 'info');
+    showNotice('Packaging files and CSVs into ZIP...', 'info');
 
     try {
       const zip = new JSZip();
@@ -1091,43 +1188,57 @@ export default function App() {
         }
       }
 
-      const adobeRes = await fetch('/api/export-csv', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          platform: 'adobe',
-          items: readyItems.map((it) => ({
-            filename: it.filename,
-            title: it.title,
-            description: it.description,
-            keywords: it.keywords,
-            adobeCategory: it.adobeCategory,
-            shutterstockCategory: it.shutterstockCategory,
-            assetType: it.assetType,
-          })),
-        }),
-      });
-      if (adobeRes.ok) {
-        const csvText = await adobeRes.text();
-        zip.file('adobe_stock_metadata.csv', csvText);
-      }
+      await addMetadataCsvFilesToZip(zip, readyItems);
 
       const zipBlob = await zip.generateAsync({ type: 'blob' });
       const downloadUrl = URL.createObjectURL(zipBlob);
       const a = document.createElement('a');
       a.href = downloadUrl;
-      a.download = `metastock_renamed_batch_${Date.now()}.zip`;
+      a.download = `metastock_batch_${Date.now()}.zip`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(downloadUrl);
 
-      showNotice(`Successfully downloaded ZIP with ${readyItems.length} renamed files!`, 'success');
+      showNotice(`Successfully downloaded ZIP with ${readyItems.length} files and both CSVs!`, 'success');
     } catch (err) {
       console.error(err);
       showNotice(`Failed to build ZIP: ${err.message}`, 'error');
     } finally {
       setIsZipping(false);
+    }
+  };
+
+  const downloadCsvsAsZip = async () => {
+    const readyItems = items.filter((it) => it.keywords && it.keywords.length > 0);
+    if (readyItems.length === 0) {
+      showNotice('Generate metadata for at least one item first.', 'warning');
+      return;
+    }
+
+    setIsCsvZipping(true);
+    showNotice('Packaging Adobe Stock and Magnific CSVs...', 'info');
+
+    try {
+      const zip = new JSZip();
+      await addMetadataCsvFilesToZip(zip, readyItems);
+
+      const zipBlob = await zip.generateAsync({ type: 'blob' });
+      const downloadUrl = URL.createObjectURL(zipBlob);
+      const a = document.createElement('a');
+      a.href = downloadUrl;
+      a.download = `metastock_csvs_${Date.now()}.zip`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(downloadUrl);
+
+      showNotice('Downloaded a ZIP containing only the Adobe Stock and Magnific CSVs.', 'success');
+    } catch (err) {
+      console.error(err);
+      showNotice(`Failed to build CSV ZIP: ${err.message}`, 'error');
+    } finally {
+      setIsCsvZipping(false);
     }
   };
 
@@ -1189,7 +1300,7 @@ export default function App() {
         const isPaired = autoSyncPairs && targetBase && item.originalBaseName === targetBase;
 
         if (isTarget || isPaired) {
-          const newFilename = autoRenameFiles && newTitle.trim()
+          const newFilename = shouldRenameItem(item) && newTitle.trim()
             ? generateCleanFilename(newTitle, item.originalFilename || item.filename, filenameFormat)
             : item.filename;
           return { ...item, title: newTitle, filename: newFilename };
@@ -1363,6 +1474,7 @@ export default function App() {
     <div className="app-container">
       {notification && (
         <div
+          className="notification-toast"
           style={{
             position: 'fixed',
             bottom: '24px',
@@ -1667,6 +1779,28 @@ export default function App() {
 
         <div className="control-group">
           <label className="control-label">
+            <Zap size={14} /> Batch Generation
+          </label>
+          <select
+            className="custom-select"
+            value={generationMode}
+            onChange={(e) => setGenerationMode(e.target.value)}
+            disabled={isProcessingAll}
+          >
+            <option value="parallel">Parallel — one file per API key</option>
+            <option value="sequential">Sequential — use key failover</option>
+          </select>
+          <div style={{ color: 'var(--text-dim)', fontSize: '0.72rem', lineHeight: 1.5 }}>
+            {generationMode === 'parallel'
+              ? keysForRequest.length > 1
+                ? `Up to ${keysForRequest.length} files run at once, with one request per key.`
+                : 'With one available key, files run one at a time.'
+              : 'Processes one file at a time and tries another key if the current one is limited.'}
+          </div>
+        </div>
+
+        <div className="control-group">
+          <label className="control-label">
             <FileText size={14} /> Title & Rename Mode
           </label>
           <select
@@ -1690,7 +1824,7 @@ export default function App() {
               setFilenameFormat(e.target.value);
               setItems((prev) =>
                 prev.map((it) => {
-                  if (!it.title) return it;
+                  if (!it.title || !shouldRenameItem(it)) return it;
                   return {
                     ...it,
                     filename: generateCleanFilename(it.title, it.originalFilename || it.filename, e.target.value)
@@ -1851,8 +1985,8 @@ export default function App() {
               <button
                 className="btn btn-emerald"
                 onClick={downloadAllAsZip}
-                disabled={isZipping || items.filter((i) => i.keywords.length > 0).length === 0}
-                title="Download all renamed files (and tagged JPGs) with matching CSV in a single ZIP"
+                disabled={isZipping || isCsvZipping || items.filter((i) => i.keywords.length > 0).length === 0}
+                title="Download all files with separate Adobe Stock and Magnific CSVs in one ZIP"
               >
                 {isZipping ? (
                   <>
@@ -1862,7 +1996,26 @@ export default function App() {
                 ) : (
                   <>
                     <Archive size={16} />
-                    Download All Renamed (.ZIP)
+                    Download All Files (.ZIP)
+                  </>
+                )}
+              </button>
+
+              <button
+                className="btn btn-emerald"
+                onClick={downloadCsvsAsZip}
+                disabled={isZipping || isCsvZipping || items.filter((i) => i.keywords.length > 0).length === 0}
+                title="Download only the separate Adobe Stock and Magnific CSV files"
+              >
+                {isCsvZipping ? (
+                  <>
+                    <RefreshCw size={16} className="spinner" />
+                    Packaging CSVs...
+                  </>
+                ) : (
+                  <>
+                    <FileSpreadsheet size={16} style={{ color: '#ffffff' }} />
+                    Download CSVs (.ZIP)
                   </>
                 )}
               </button>
@@ -1896,6 +2049,15 @@ export default function App() {
 
               <button
                 className="btn btn-secondary"
+                onClick={() => exportCsv('magnific')}
+                title="Download formatted CSV with new filenames for Magnific"
+              >
+                <FileSpreadsheet size={16} style={{ color: '#c084fc' }} />
+                Magnific CSV
+              </button>
+
+              <button
+                className="btn btn-secondary"
                 onClick={() => setItems([])}
                 style={{ color: 'var(--accent-rose)' }}
                 title="Clear all files"
@@ -1906,6 +2068,89 @@ export default function App() {
             </div>
           </div>
         </section>
+      )}
+
+      {pendingUploadFiles && (
+        <div className="modal-overlay" onClick={() => setPendingUploadFiles(null)}>
+          <div className="modal-box" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <div className="modal-title">Rename uploaded files?</div>
+              <button
+                className="modal-close-btn"
+                onClick={() => setPendingUploadFiles(null)}
+                aria-label="Close"
+              >
+                ✕
+              </button>
+            </div>
+            <p style={{ color: 'var(--text-muted)', lineHeight: 1.6, margin: 0 }}>
+              Choose whether to rename these {pendingUploadFiles.length} file(s) using their metadata titles.
+              Your choice also determines the filenames used in exported CSV files.
+            </p>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              <label
+                style={{
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  gap: '10px',
+                  padding: '12px',
+                  borderRadius: '8px',
+                  border: `1px solid ${!renameUploadedFiles ? 'rgba(16, 185, 129, 0.6)' : 'var(--border-subtle)'}`,
+                  background: !renameUploadedFiles ? 'rgba(16, 185, 129, 0.1)' : 'rgba(255,255,255,0.02)',
+                  cursor: 'pointer'
+                }}
+              >
+                <input
+                  type="radio"
+                  name="upload-rename-choice"
+                  checked={!renameUploadedFiles}
+                  onChange={() => setRenameUploadedFiles(false)}
+                  style={{ accentColor: 'var(--accent-emerald)', marginTop: '3px' }}
+                />
+                <span>
+                  <strong>Keep original names</strong>
+                  <span style={{ display: 'block', color: 'var(--text-dim)', fontSize: '0.78rem', marginTop: '3px' }}>
+                    Use the filenames exactly as uploaded. (Default)
+                  </span>
+                </span>
+              </label>
+              <label
+                style={{
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  gap: '10px',
+                  padding: '12px',
+                  borderRadius: '8px',
+                  border: `1px solid ${renameUploadedFiles ? 'rgba(139, 92, 246, 0.6)' : 'var(--border-subtle)'}`,
+                  background: renameUploadedFiles ? 'rgba(139, 92, 246, 0.1)' : 'rgba(255,255,255,0.02)',
+                  cursor: 'pointer'
+                }}
+              >
+                <input
+                  type="radio"
+                  name="upload-rename-choice"
+                  checked={renameUploadedFiles}
+                  onChange={() => setRenameUploadedFiles(true)}
+                  style={{ accentColor: 'var(--accent-purple)', marginTop: '3px' }}
+                />
+                <span>
+                  <strong>Rename files</strong>
+                  <span style={{ display: 'block', color: 'var(--text-dim)', fontSize: '0.78rem', marginTop: '3px' }}>
+                    Rename using the metadata title.
+                  </span>
+                </span>
+              </label>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', flexWrap: 'wrap' }}>
+              <button className="btn btn-secondary" onClick={() => setPendingUploadFiles(null)}>
+                Cancel
+              </button>
+              <button className="btn btn-primary" onClick={confirmUpload}>
+                {renameUploadedFiles ? 'Rename and add files' : 'Keep names and add files'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Asset Cards Grid */}
@@ -2201,6 +2446,7 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => generateAiTitleOnly(item)}
+                        disabled={isProcessingAll}
                         title="Generate a descriptive stock title with AI"
                         style={{
                           background: 'rgba(192, 132, 252, 0.1)',
@@ -2210,7 +2456,8 @@ export default function App() {
                           fontSize: '0.7rem',
                           fontWeight: 600,
                           padding: '2px 8px',
-                          cursor: 'pointer',
+                          cursor: isProcessingAll ? 'not-allowed' : 'pointer',
+                          opacity: isProcessingAll ? 0.5 : 1,
                           display: 'flex',
                           alignItems: 'center',
                           gap: '4px'
@@ -2358,12 +2605,14 @@ export default function App() {
                       className="btn btn-primary"
                       style={{ fontSize: '0.8rem', padding: '6px 12px' }}
                       onClick={() => generateItemMetadata(item)}
-                      disabled={item.status === 'generating'}
+                      disabled={item.status === 'generating' || isProcessingAll}
                     >
                       <RefreshCw size={14} className={item.status === 'generating' ? 'spinner' : ''} />
                       {item.status === 'ready'
                         ? companion ? 'Regenerate Pair' : 'Regenerate'
-                        : companion ? 'Generate & Sync Pair' : 'Generate & Rename'}
+                        : companion
+                          ? 'Generate & Sync Pair'
+                          : shouldRenameItem(item) ? 'Generate & Rename' : 'Generate & Keep Name'}
                     </button>
 
                     {!item.isVector && item.keywords.length > 0 && (

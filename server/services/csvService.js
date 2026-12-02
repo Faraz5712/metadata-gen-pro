@@ -63,10 +63,10 @@ export function generateVecteezyCsv(items) {
 
 /**
  * Generates Freepik / Magnific upload CSV
- * Schema: Filename,Title,Keywords,Prompt
+ * Schema: Filename,Title,Tags,Prompt
  */
 export function generateFreepikCsv(items) {
-  const headers = ['Filename', 'Title', 'Keywords', 'Prompt'];
+  const headers = ['Filename', 'Title', 'Tags', 'Prompt'];
   const rows = items.map(item => [
     escapeCsv(item.filename),
     escapeCsv(item.title),
