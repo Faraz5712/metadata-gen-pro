@@ -314,6 +314,8 @@ export default function App() {
   const [isCsvZipping, setIsCsvZipping] = useState(false);
   const [isCheckingQuota, setIsCheckingQuota] = useState(false);
   const [processingProgress, setProcessingProgress] = useState({ current: 0, total: 0 });
+  const [liveGenerationLog, setLiveGenerationLog] = useState([]);
+  const liveLogRef = useRef(null);
 
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isQuotaModalOpen, setIsQuotaModalOpen] = useState(false);
@@ -324,6 +326,24 @@ export default function App() {
   const [renameUploadedFiles, setRenameUploadedFiles] = useState(false);
 
   const fileInputRef = useRef(null);
+
+  useEffect(() => {
+    if (liveLogRef.current) {
+      liveLogRef.current.scrollTop = liveLogRef.current.scrollHeight;
+    }
+  }, [liveGenerationLog]);
+
+  const addGenerationLog = (message, type = 'info') => {
+    setLiveGenerationLog((prev) => [
+      ...prev.slice(-49),
+      {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+        message,
+        type
+      }
+    ]);
+  };
 
   const saveSettings = () => {
     setIsSettingsOpen(false);
@@ -773,6 +793,13 @@ export default function App() {
       return false;
     }
 
+    const displayName = item.originalFilename || item.filename || 'Unknown file';
+    if (!isProcessingAll) {
+      setLiveGenerationLog([]);
+      setProcessingProgress({ current: 0, total: 1 });
+    }
+    addGenerationLog(`Queueing metadata generation for ${displayName}`, 'info');
+
     // Determine current title - if companion exists and has title while this is empty, synchronize
     let currentTitle = (item.title || '').trim();
     if (autoSyncPairs && (!currentTitle || currentTitle.toLowerCase() === item.originalBaseName)) {
@@ -823,10 +850,12 @@ export default function App() {
       if (companionImage) {
         console.log(`Using visual companion ${companionImage.originalFilename} to generate metadata for ${item.originalFilename}`);
         fileToAnalyze = companionImage.file;
+        addGenerationLog(`Pair detected: using ${companionImage.originalFilename} for visual analysis`, 'info');
       }
     }
 
     try {
+      addGenerationLog(`Preparing optimized visual input for ${displayName}`, 'processing');
       const formData = new FormData();
       formData.append('provider', provider);
       formData.append('apiKey', keysToSend[0].value);
@@ -850,15 +879,20 @@ export default function App() {
       if (optimizedBase64) {
         formData.append('base64Image', optimizedBase64);
         formData.append('mimeType', 'image/jpeg');
+        addGenerationLog(`Visual input optimized successfully`, 'success');
+      } else {
+        addGenerationLog(`Visual preview unavailable; sending file metadata`, 'warning');
       }
       formData.append('image', item.file);
 
+      addGenerationLog(`Sending request to ${providerLabel} / ${selectedModel}`, 'processing');
       const res = await fetch('/api/generate', {
         method: 'POST',
         body: formData,
       });
 
       const data = await res.json();
+      addGenerationLog(`AI response received (${res.status})`, res.ok ? 'success' : 'warning');
 
       // Mark any keys that ran out of quota / were rejected during rotation
       applyKeyRotationResult(keysToSend, data);
@@ -924,10 +958,14 @@ export default function App() {
         setSelectedAuditItem((prev) => (prev ? { ...prev, adobeInspection } : null));
       }
 
+      addGenerationLog(`Metadata ready: ${finalTitle || displayName}`, 'success');
+      if (!isProcessingAll) setProcessingProgress({ current: 1, total: 1 });
       showNotice(`Generated & Synced matching pair for "${item.originalBaseName}"!`, 'success');
       return true;
     } catch (err) {
       console.error(err);
+      addGenerationLog(`Generation failed for ${displayName}: ${err.message}`, 'error');
+      if (!isProcessingAll) setProcessingProgress({ current: 1, total: 1 });
       setItems((prev) =>
         prev.map((it) => {
           const isTarget = it.id === item.id;
@@ -1012,8 +1050,11 @@ export default function App() {
       if (autoSyncPairs) processedBaseNames.add(item.originalBaseName);
     }
 
+    setLiveGenerationLog([]);
     setIsProcessingAll(true);
     setProcessingProgress({ current: 0, total: workItems.length });
+    addGenerationLog(`Batch initialized: ${workItems.length} item(s) in processing queue`, 'processing');
+    addGenerationLog(`Engine: ${providerLabel} • Model: ${selectedModel} • Mode: ${generationMode.toUpperCase()}`, 'info');
     setItems((prev) =>
       prev.map((it) => {
         const title = (it.title || '').trim();
@@ -1029,6 +1070,7 @@ export default function App() {
     let succeeded = 0;
     let failed = 0;
     const processItem = async (item, assignedKey = null) => {
+      addGenerationLog(`Processing ${completed + 1}/${workItems.length}: ${item.originalFilename || item.filename}`, 'processing');
       const success = await generateItemMetadata(item, assignedKey);
       completed += 1;
       if (success) succeeded += 1;
@@ -1057,10 +1099,13 @@ export default function App() {
 
       const remaining = workItems.length - completed;
       if (remaining > 0) {
+        addGenerationLog(`Batch paused: ${remaining} item(s) remain due to an API error`, 'warning');
         showNotice(`Parallel batch paused after an API key error. ${remaining} file(s) remain unprocessed.`, 'warning');
       } else if (failed > 0) {
+        addGenerationLog(`Batch complete: ${succeeded} succeeded • ${failed} failed`, 'warning');
         showNotice(`Batch finished: ${succeeded} succeeded, ${failed} failed. Check the errors before retrying.`, 'warning');
       } else {
+        addGenerationLog(`Batch complete: ${succeeded} metadata file(s) generated successfully`, 'success');
         showNotice('Batch processing and pair sync completed!', 'success');
       }
     } catch (err) {
@@ -2067,6 +2112,48 @@ export default function App() {
               </button>
             </div>
           </div>
+          {(isProcessingAll || liveGenerationLog.length > 0) && (
+            <div className="live-generation-console" aria-live="polite">
+              <div className="live-console-header">
+                <div className="live-console-title">
+                  <span className={`live-console-orb ${isProcessingAll ? 'active' : ''}`} />
+                  <Activity size={15} />
+                  <span>LIVE GENERATION CONSOLE</span>
+                </div>
+                <div className="live-console-status">
+                  {isProcessingAll ? (
+                    <>
+                      <RefreshCw size={13} className="spinner" />
+                      PROCESSING {processingProgress.current}/{processingProgress.total}
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 size={13} />
+                      SESSION COMPLETE
+                    </>
+                  )}
+                </div>
+              </div>
+              {processingProgress.total > 0 && (
+                <div className="live-progress-track">
+                  <div
+                    className="live-progress-bar"
+                    style={{ width: `${processingProgress.total ? (processingProgress.current / processingProgress.total) * 100 : 0}%` }}
+                  />
+                  <div className="live-progress-glow" />
+                </div>
+              )}
+              <div className="live-console-lines" ref={liveLogRef}>
+                {liveGenerationLog.map((entry) => (
+                  <div className={`live-log-line ${entry.type}`} key={entry.id}>
+                    <span className="live-log-time">{entry.time}</span>
+                    <span className="live-log-marker">{entry.type === 'success' ? 'OK' : entry.type === 'error' ? 'ERR' : entry.type === 'warning' ? 'WARN' : entry.type === 'processing' ? 'RUN' : 'SYS'}</span>
+                    <span className="live-log-message">{entry.message}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </section>
       )}
 
