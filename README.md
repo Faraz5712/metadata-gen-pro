@@ -32,7 +32,7 @@ The first Google sign-in is treated as registration; no separate registration fo
 
 No AI key is bundled with the deployment. Users add their own Groq, Gemini, or OpenAI keys in **Settings**. Keys stay in that browser's `localStorage` and are not synced with the Google account (or isolated by Google account on a shared browser). The key manager links to each provider's official key page and includes short setup instructions. In production, server-side provider keys are disabled by default; only enable `ALLOW_SHARED_PROVIDER_KEYS=true` if you intend every signed-in user to spend that shared quota.
 
-**Vercel note:** this repository contains an Express API server, not Vercel API functions. If the frontend is hosted on Vercel, configure a same-origin `/api/*` rewrite/proxy to the deployed Express server; otherwise login and app features will return API errors. Deploying the full stack with the included Render Blueprint avoids that extra proxy setup.
+**Vercel hosting:** the included `vercel.mjs` proxies same-origin `/api/*` requests to the Render Express service. Deploy the included Render Blueprint first, then set `RENDER_API_URL` in the Vercel project to the service's HTTPS origin (for example, `https://your-service.onrender.com`) for Production, Preview, and Development. Also set `VITE_GOOGLE_CLIENT_ID` in Vercel for each environment. Set the same client ID as `VITE_GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_ID` in Render; the Blueprint generates `SESSION_SECRET` there. Set the Google OAuth client's authorized JavaScript origin to the Vercel site URL. The Vercel project root must be the repository root so it reads `vercel.mjs`; redeploy after configuring the variables. Render's free service may sleep when idle and take a short time to wake.
 
 ---
 
