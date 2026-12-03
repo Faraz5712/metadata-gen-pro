@@ -22,17 +22,9 @@ This automatically starts both the local backend server and Vite frontend, and o
 
 The repository includes a `render.yaml` Blueprint for deploying both the React app and its API server as one service. In Render, create a new Blueprint and connect this GitHub repository; Render will build and deploy the `master` branch. The free service may take a short time to wake after being idle.
 
-Before inviting users, configure Google sign-in:
+No AI key is bundled with the deployment. Add Groq, Gemini, or OpenAI keys in **Settings**; each key stays in that browser's `localStorage` and is sent to the API server only when used. The key manager links to each provider's official key page and includes short setup instructions.
 
-1. In Google Cloud Console, create a **Web application** OAuth client. Add the deployed site URL (and `http://localhost:5173` for local development) to **Authorized JavaScript origins**. This app uses the popup credential flow, so no redirect URI is needed.
-2. Set `VITE_GOOGLE_CLIENT_ID` in the frontend build environment and set the same value as `GOOGLE_CLIENT_ID` on the Node server.
-3. Set `SESSION_SECRET` on the Node server to a long random value (32+ characters). The server uses it to sign an HttpOnly, SameSite session cookie.
-
-The first Google sign-in is treated as registration; no separate registration form is needed. In production, API routes require a valid session. During local Vite development, authentication is disabled so the existing local workflow still works.
-
-No AI key is bundled with the deployment. Users add their own Groq, Gemini, or OpenAI keys in **Settings**. Keys stay in that browser's `localStorage` and are not synced with the Google account (or isolated by Google account on a shared browser). The key manager links to each provider's official key page and includes short setup instructions. In production, server-side provider keys are disabled by default; only enable `ALLOW_SHARED_PROVIDER_KEYS=true` if you intend every signed-in user to spend that shared quota.
-
-**Vercel hosting:** the included `vercel.mjs` proxies same-origin `/api/*` requests to the Render Express service. Deploy the included Render Blueprint first, then set `RENDER_API_URL` in the Vercel project to the service's HTTPS origin (for example, `https://your-service.onrender.com`) for Production, Preview, and Development. Also set `VITE_GOOGLE_CLIENT_ID` in Vercel for each environment. Set the same client ID as `VITE_GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_ID` in Render; the Blueprint generates `SESSION_SECRET` there. Set the Google OAuth client's authorized JavaScript origin to the Vercel site URL. The Vercel project root must be the repository root so it reads `vercel.mjs`; redeploy after configuring the variables. Render's free service may sleep when idle and take a short time to wake.
+**Vercel hosting:** the included `vercel.json` proxies same-origin `/api/*` requests to the Render Express service at `https://meta-fz-4s0j.onrender.com`. If the Render service URL changes, update the rewrite destination in `vercel.json`. The Vercel project root must be the repository root. Render's free service may sleep when idle and take a short time to wake.
 
 ---
 
