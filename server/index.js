@@ -2,9 +2,11 @@ import express from 'express';
 import cors from 'cors';
 import multer from 'multer';
 import dotenv from 'dotenv';
+import { createHmac, timingSafeEqual } from 'crypto';
 import { existsSync } from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { OAuth2Client } from 'google-auth-library';
 import { generateMetadataWithGroq, checkGroqQuota } from './services/groqService.js';
 import { generateMetadataWithGemini, checkGeminiQuota } from './services/geminiService.js';
 import { generateMetadataWithOpenAI, checkOpenAIQuota } from './services/openaiService.js';
@@ -24,6 +26,13 @@ const __dirname = path.dirname(__filename);
 
 const app = express();
 const PORT = process.env.PORT || 3001;
+const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || '';
+const SESSION_SECRET = process.env.SESSION_SECRET || '';
+const SESSION_COOKIE = 'metastock_session';
+const SESSION_MAX_AGE_SECONDS = 7 * 24 * 60 * 60;
+const AUTH_CONFIGURED = Boolean(GOOGLE_CLIENT_ID && SESSION_SECRET.length >= 32);
+const ALLOW_SHARED_PROVIDER_KEYS = process.env.ALLOW_SHARED_PROVIDER_KEYS === 'true';
+const googleAuthClient = new OAuth2Client(GOOGLE_CLIENT_ID || undefined);
 
 app.use(cors());
 app.use(express.json({ limit: '60mb' }));
@@ -65,6 +74,7 @@ function normalizeProvider(provider) {
  */
 function resolveApiKey(provider, apiKey) {
   if (apiKey && String(apiKey).trim()) return String(apiKey).trim();
+  if (process.env.NODE_ENV === 'production' && !ALLOW_SHARED_PROVIDER_KEYS) return null;
   const envName = PROVIDER_ENV_KEYS[provider];
   return envName ? (process.env[envName] || '').trim() || null : null;
 }
@@ -171,6 +181,122 @@ function extractVectorDetails(buffer, originalname) {
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', service: 'MetaStock AI Server', timestamp: new Date().toISOString() });
 });
+
+function createSessionToken(user) {
+  const payload = Buffer.from(JSON.stringify({
+    sub: user.sub,
+    email: user.email,
+    name: user.name || '',
+    picture: user.picture || '',
+    exp: Math.floor(Date.now() / 1000) + SESSION_MAX_AGE_SECONDS
+  })).toString('base64url');
+  const signature = createHmac('sha256', SESSION_SECRET).update(payload).digest('base64url');
+  return `${payload}.${signature}`;
+}
+
+function getSessionUser(req) {
+  if (!SESSION_SECRET) return null;
+  const cookies = String(req.headers.cookie || '').split(';');
+  const cookie = cookies.find((part) => part.trim().startsWith(`${SESSION_COOKIE}=`));
+  if (!cookie) return null;
+
+  const token = cookie.trim().slice(SESSION_COOKIE.length + 1);
+  const [payload, signature, extra] = token.split('.');
+  if (!payload || !signature || extra) return null;
+
+  const expected = createHmac('sha256', SESSION_SECRET).update(payload).digest();
+  let actual;
+  try {
+    actual = Buffer.from(signature, 'base64url');
+  } catch {
+    return null;
+  }
+  if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return null;
+
+  try {
+    const user = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    if (!user.sub || !user.exp || user.exp <= Math.floor(Date.now() / 1000)) return null;
+    return user;
+  } catch {
+    return null;
+  }
+}
+
+function setSessionCookie(res, token) {
+  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+  res.setHeader(
+    'Set-Cookie',
+    `${SESSION_COOKIE}=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_MAX_AGE_SECONDS}${secure}`
+  );
+}
+
+function clearSessionCookie(res) {
+  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+  res.setHeader(
+    'Set-Cookie',
+    `${SESSION_COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT${secure}`
+  );
+}
+
+app.post('/api/auth/google', async (req, res) => {
+  if (!AUTH_CONFIGURED) {
+    return res.status(503).json({ error: 'Google sign-in is not configured on the server.' });
+  }
+
+  const { credential } = req.body || {};
+  if (typeof credential !== 'string' || !credential || credential.length > 10000) {
+    return res.status(400).json({ error: 'A Google sign-in credential is required.' });
+  }
+
+  try {
+    const ticket = await googleAuthClient.verifyIdToken({
+      idToken: credential,
+      audience: GOOGLE_CLIENT_ID
+    });
+    const payload = ticket.getPayload();
+    if (!payload?.sub || !payload.email || payload.email_verified !== true) {
+      return res.status(401).json({ error: 'Use a Google account with a verified email address.' });
+    }
+
+    setSessionCookie(res, createSessionToken(payload));
+    res.json({
+      user: {
+        id: payload.sub,
+        email: payload.email,
+        name: payload.name || '',
+        picture: payload.picture || ''
+      }
+    });
+  } catch {
+    res.status(401).json({ error: 'Google sign-in could not be verified. Please try again.' });
+  }
+});
+
+app.get('/api/auth/me', (req, res) => {
+  if (!AUTH_CONFIGURED) {
+    return res.status(503).json({ error: 'Google sign-in is not configured on the server.' });
+  }
+  const user = getSessionUser(req);
+  if (!user) return res.status(401).json({ error: 'Sign-in required.' });
+  res.json({ user: { id: user.sub, email: user.email, name: user.name, picture: user.picture } });
+});
+
+app.post('/api/auth/logout', (req, res) => {
+  clearSessionCookie(res);
+  res.json({ success: true });
+});
+
+if (process.env.NODE_ENV === 'production') {
+  app.use('/api', (req, res, next) => {
+    if (!AUTH_CONFIGURED) {
+      return res.status(503).json({ error: 'API authentication is not configured.' });
+    }
+    const user = getSessionUser(req);
+    if (!user) return res.status(401).json({ error: 'Sign-in required.' });
+    req.user = user;
+    next();
+  });
+}
 
 // 2. Categories lookup
 app.get('/api/categories', (req, res) => {

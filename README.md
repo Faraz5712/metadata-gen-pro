@@ -22,7 +22,17 @@ This automatically starts both the local backend server and Vite frontend, and o
 
 The repository includes a `render.yaml` Blueprint for deploying both the React app and its API server as one service. In Render, create a new Blueprint and connect this GitHub repository; Render will build and deploy the `master` branch. The free service may take a short time to wake after being idle.
 
-No AI key is bundled with the deployment. After opening the hosted app, add your own Groq, Gemini, or OpenAI key in **Settings**. Keys entered there are kept in your browser and sent to the server only when you use the related feature.
+Before inviting users, configure Google sign-in:
+
+1. In Google Cloud Console, create a **Web application** OAuth client. Add the deployed site URL (and `http://localhost:5173` for local development) to **Authorized JavaScript origins**. This app uses the popup credential flow, so no redirect URI is needed.
+2. Set `VITE_GOOGLE_CLIENT_ID` in the frontend build environment and set the same value as `GOOGLE_CLIENT_ID` on the Node server.
+3. Set `SESSION_SECRET` on the Node server to a long random value (32+ characters). The server uses it to sign an HttpOnly, SameSite session cookie.
+
+The first Google sign-in is treated as registration; no separate registration form is needed. In production, API routes require a valid session. During local Vite development, authentication is disabled so the existing local workflow still works.
+
+No AI key is bundled with the deployment. Users add their own Groq, Gemini, or OpenAI keys in **Settings**. Keys stay in that browser's `localStorage` and are not synced with the Google account (or isolated by Google account on a shared browser). The key manager links to each provider's official key page and includes short setup instructions. In production, server-side provider keys are disabled by default; only enable `ALLOW_SHARED_PROVIDER_KEYS=true` if you intend every signed-in user to spend that shared quota.
+
+**Vercel note:** this repository contains an Express API server, not Vercel API functions. If the frontend is hosted on Vercel, configure a same-origin `/api/*` rewrite/proxy to the deployed Express server; otherwise login and app features will return API errors. Deploying the full stack with the included Render Blueprint avoids that extra proxy setup.
 
 ---
 

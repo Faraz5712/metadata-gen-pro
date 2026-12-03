@@ -1,5 +1,20 @@
 import React, { useState } from 'react';
-import { Key, Plus, Trash2, RefreshCw, Power, ShieldCheck, AlertTriangle } from 'lucide-react';
+import { Key, Plus, Trash2, RefreshCw, Power, ShieldCheck, AlertTriangle, ExternalLink } from 'lucide-react';
+
+const PROVIDER_KEY_GUIDES = {
+  groq: {
+    url: 'https://console.groq.com/keys',
+    description: 'Sign in to Groq Console → API Keys → Create API Key. Copy the key and paste it below.'
+  },
+  gemini: {
+    url: 'https://aistudio.google.com/app/apikey',
+    description: 'Open Google AI Studio → Create API key. Copy the key and paste it below.'
+  },
+  openai: {
+    url: 'https://platform.openai.com/api-keys',
+    description: 'Open API keys → Create new secret key. Copy it now; API billing is separate from ChatGPT.'
+  }
+};
 
 function maskKey(value) {
   const v = String(value || '');
@@ -55,6 +70,7 @@ export default function KeyManager({
 }) {
   const [newKey, setNewKey] = useState('');
   const [newLabel, setNewLabel] = useState('');
+  const keyGuide = PROVIDER_KEY_GUIDES[provider];
 
   const addSubmit = (e) => {
     e.preventDefault();
@@ -84,6 +100,21 @@ export default function KeyManager({
           {isCheckingAll ? 'Checking…' : 'Refresh Limits'}
         </button>
       </div>
+
+      {keyGuide && (
+        <div className="km-provider-guide">
+          <span>{keyGuide.description}</span>
+          <a
+            className="btn btn-secondary km-get-key"
+            href={keyGuide.url}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <ExternalLink size={13} />
+            Get API Key
+          </a>
+        </div>
+      )}
 
       <form className="km-add" onSubmit={addSubmit}>
         <input

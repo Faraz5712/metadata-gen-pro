@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import JSZip from 'jszip';
 import {
   Sparkles,
@@ -33,13 +33,18 @@ import {
   ExternalLink,
   Eye,
   Filter,
-  Wand2
+  Wand2,
+  LogOut
 } from 'lucide-react';
 import TrackerView from './TrackerView.jsx';
 import PromptStudio from './PromptStudio.jsx';
 import ErrorBoundary from './ErrorBoundary.jsx';
 import KeyManager from './KeyManager.jsx';
+import GoogleSignIn from './GoogleSignIn.jsx';
 import { useStoredState } from './useStoredState.js';
+
+const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || '';
+const AUTH_REQUIRED = import.meta.env.PROD;
 
 const ADOBE_CATEGORIES = [
   'Graphic Resources', 'Animals', 'Buildings and Architecture', 'Business',
@@ -203,6 +208,9 @@ function createOptimizedVisionBase64(file, maxDimension = 1024) {
 
 export default function App() {
   const [items, setItems] = useState([]);
+  const [authUser, setAuthUser] = useState(null);
+  const [authLoading, setAuthLoading] = useState(AUTH_REQUIRED);
+  const [authError, setAuthError] = useState('');
   const [provider, setProvider] = useStoredState('meta_provider', 'groq');
   const [providerKeys, setProviderKeys] = useState(() => ({
     groq: loadProviderKeys('groq'),
@@ -355,6 +363,66 @@ export default function App() {
     setNotification({ text, type });
     setTimeout(() => setNotification(null), 4000);
   };
+
+  const handleGoogleCredential = useCallback(async (credential) => {
+    setAuthError('');
+    setAuthLoading(true);
+    try {
+      const response = await fetch('/api/auth/google', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ credential })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Google sign-in failed.');
+      setAuthUser(data.user);
+    } catch (error) {
+      setAuthError(error.message || 'Google sign-in failed. Please try again.');
+    } finally {
+      setAuthLoading(false);
+    }
+  }, []);
+
+  const handleLogout = async () => {
+    try {
+      const response = await fetch('/api/auth/logout', {
+        method: 'POST',
+        credentials: 'same-origin'
+      });
+      if (!response.ok) throw new Error('Could not sign out. Please try again.');
+      setAuthUser(null);
+      setAuthError('');
+    } catch (error) {
+      showNotice(error.message, 'error');
+    }
+  };
+
+  useEffect(() => {
+    if (!AUTH_REQUIRED) return undefined;
+    let active = true;
+
+    fetch('/api/auth/me', { credentials: 'same-origin' })
+      .then(async (response) => {
+        if (response.status === 401) return null;
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || 'Could not restore your sign-in.');
+        return data.user;
+      })
+      .then((user) => {
+        if (active) setAuthUser(user);
+      })
+      .catch((error) => {
+        if (active) setAuthError(error.message || 'Could not restore your sign-in.');
+      })
+      .finally(() => {
+        if (active) setAuthLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const shouldRenameItem = (item) => item.renameEnabled ?? autoRenameFiles;
 
@@ -572,11 +640,11 @@ export default function App() {
   };
 
   useEffect(() => {
-    if ((providerKeys[provider] || []).some((k) => k.enabled)) {
+    if ((!AUTH_REQUIRED || authUser) && (providerKeys[provider] || []).some((k) => k.enabled)) {
       checkLiveQuota();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [provider]);
+  }, [provider, authUser]);
 
   const handleDragOver = (e) => {
     e.preventDefault();
@@ -1515,6 +1583,17 @@ export default function App() {
   });
   const pairedCount = Object.values(baseNameCounts).filter((c) => c > 1).length;
 
+  if (AUTH_REQUIRED && (authLoading || !authUser)) {
+    return (
+      <GoogleSignIn
+        clientId={GOOGLE_CLIENT_ID}
+        onCredential={handleGoogleCredential}
+        error={authError}
+        loading={authLoading}
+      />
+    );
+  }
+
   return (
     <div className="app-container">
       {notification && (
@@ -1712,6 +1791,16 @@ export default function App() {
             <Settings size={16} />
             Settings
           </button>
+          {AUTH_REQUIRED && authUser && (
+            <button
+              className="btn btn-secondary auth-logout"
+              onClick={handleLogout}
+              title={`Signed in as ${authUser.email}. Click to sign out.`}
+            >
+              <LogOut size={15} />
+              Sign out
+            </button>
+          )}
         </div>
       </header>
 
@@ -2961,8 +3050,8 @@ export default function App() {
                 }}
               >
                 💡 Add multiple keys per engine for automatic failover. Switch engines anytime from the
-                <strong> AI Engine Provider</strong> dropdown in the Control Hub. Keys are only kept in this browser
-                (localStorage) and are sent straight to the provider API by the local backend.
+                <strong> AI Engine Provider</strong> dropdown in the Control Hub. Keys stay in this browser
+                (localStorage), are not synced to your Google account, and are sent through the MetaStock API server when used.
               </div>
             </div>
 
