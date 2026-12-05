@@ -50,8 +50,6 @@ export default function TrackerView({ onImportToStudio, onCreatePrompt, showNoti
   const [isLoading, setIsLoading] = useState(false);
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
-  const adobeContributorId =
-    query.match(/contributor\/(\d+)/i)?.[1] || (/^\d+$/.test(query.trim()) ? query.trim() : null);
 
   // Sorting and Filtering
   const [sortBy, setSortBy] = useStoredState('meta_tracker_sort', 'downloads-desc'); // 'downloads-desc' | 'recent' | 'last-download' | 'top-image' | 'downloads-asc' | 'title-asc'
@@ -1351,22 +1349,10 @@ export default function TrackerView({ onImportToStudio, onCreatePrompt, showNoti
             fontSize: '0.9rem',
             display: 'flex',
             alignItems: 'center',
-            flexWrap: 'wrap',
             gap: '10px'
           }}
         >
           <span>⚠️ {error}</span>
-          {platform === 'adobe' && mode === 'creator' && adobeContributorId && (
-            <a
-              href={`https://stock.adobe.com/contributor/${adobeContributorId}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="btn btn-secondary"
-              style={{ color: '#f8fafc', fontSize: '0.8rem', padding: '6px 12px' }}
-            >
-              Open public Adobe profile
-            </a>
-          )}
         </div>
       )}
 

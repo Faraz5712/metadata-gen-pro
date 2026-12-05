@@ -56,6 +56,10 @@ export function embedMetadataToJpeg(jpegBuffer, { title, description, keywords }
     // 40094 = XPKeywords (Windows Explorer & Stock Readers)
     exifObj['0th'][piexif.ImageIFD.XPKeywords] = toUCS2LE(keywordStr);
 
+    // Windows Explorer rating: 5 stars and its 1-99 percentage equivalent.
+    exifObj['0th'][piexif.ImageIFD.Rating] = 5;
+    exifObj['0th'][piexif.ImageIFD.RatingPercent] = 99;
+
     const exifBytes = piexif.dump(exifObj);
     const newBinaryStr = piexif.insert(exifBytes, binaryStr);
 

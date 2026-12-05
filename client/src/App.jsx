@@ -33,13 +33,17 @@ import {
   ExternalLink,
   Eye,
   Filter,
-  Wand2
+  Wand2,
+  Users
 } from 'lucide-react';
 import TrackerView from './TrackerView.jsx';
 import PromptStudio from './PromptStudio.jsx';
 import ErrorBoundary from './ErrorBoundary.jsx';
 import KeyManager from './KeyManager.jsx';
 import { useStoredState } from './useStoredState.js';
+
+const FriendCircle = React.lazy(() => import('./FriendCircle.jsx'));
+const AccountMenu = React.lazy(() => import('./AccountMenu.jsx'));
 
 const ADOBE_CATEGORIES = [
   'Graphic Resources', 'Animals', 'Buildings and Architecture', 'Business',
@@ -218,7 +222,7 @@ export default function App() {
   const [titleMode, setTitleMode] = useStoredState('meta_title_mode', 'fileTitle'); // 'fileTitle' (Keep & rename to file title) | 'aiTitle' (AI overwrites title)
   const [autoSyncPairs, setAutoSyncPairs] = useStoredState('meta_pair_sync', true); // Sync matching .jpg and .eps pairs
   const [generationMode, setGenerationMode] = useStoredState('meta_generation_mode', 'parallel');
-  const [activeTab, setActiveTab] = useStoredState('meta_active_tab', 'studio'); // 'studio' | 'tracker' | 'prompt'
+  const [activeTab, setActiveTab] = useStoredState('meta_active_tab', 'studio'); // 'studio' | 'tracker' | 'prompt' | 'friends'
   const [promptSeed, setPromptSeed] = useState(null);
   const [selectedAuditItem, setSelectedAuditItem] = useState(null);
   const [auditModalTab, setAuditModalTab] = useState('issues'); // 'issues' | 'specs' | 'ip' | 'metadata' | 'passed'
@@ -785,7 +789,7 @@ export default function App() {
   };
 
   // Generate metadata with automatic Pair Synchronization
-  const generateItemMetadata = async (item, assignedKey = null) => {
+  const generateItemMetadata = async (item, assignedKey = null, isBatch = false) => {
     const keysToSend = assignedKey ? [assignedKey] : keysForRequest;
     if (keysToSend.length === 0) {
       setIsSettingsOpen(true);
@@ -794,7 +798,7 @@ export default function App() {
     }
 
     const displayName = item.originalFilename || item.filename || 'Unknown file';
-    if (!isProcessingAll) {
+    if (!isBatch) {
       setLiveGenerationLog([]);
       setProcessingProgress({ current: 0, total: 1 });
     }
@@ -959,13 +963,13 @@ export default function App() {
       }
 
       addGenerationLog(`Metadata ready: ${finalTitle || displayName}`, 'success');
-      if (!isProcessingAll) setProcessingProgress({ current: 1, total: 1 });
+      if (!isBatch) setProcessingProgress({ current: 1, total: 1 });
       showNotice(`Generated & Synced matching pair for "${item.originalBaseName}"!`, 'success');
       return true;
     } catch (err) {
       console.error(err);
       addGenerationLog(`Generation failed for ${displayName}: ${err.message}`, 'error');
-      if (!isProcessingAll) setProcessingProgress({ current: 1, total: 1 });
+      if (!isBatch) setProcessingProgress({ current: 1, total: 1 });
       setItems((prev) =>
         prev.map((it) => {
           const isTarget = it.id === item.id;
@@ -1071,7 +1075,7 @@ export default function App() {
     let failed = 0;
     const processItem = async (item, assignedKey = null) => {
       addGenerationLog(`Processing ${completed + 1}/${workItems.length}: ${item.originalFilename || item.filename}`, 'processing');
-      const success = await generateItemMetadata(item, assignedKey);
+      const success = await generateItemMetadata(item, assignedKey, true);
       completed += 1;
       if (success) succeeded += 1;
       else failed += 1;
@@ -1222,12 +1226,13 @@ export default function App() {
           formData.append('keywords', item.keywords.join(','));
 
           const res = await fetch('/api/embed-iptc', { method: 'POST', body: formData });
-          if (res.ok) {
-            const blob = await res.blob();
-            zip.file(item.filename, blob);
-          } else {
-            zip.file(item.filename, item.file);
+          if (!res.ok) {
+            const errorData = await res.json();
+            throw new Error(`Failed to embed metadata in ${item.filename}: ${errorData.error || `HTTP ${res.status}`}`);
           }
+
+          const blob = await res.blob();
+          zip.file(item.filename, blob);
         } else {
           zip.file(item.filename, item.file);
         }
@@ -1245,7 +1250,7 @@ export default function App() {
       document.body.removeChild(a);
       URL.revokeObjectURL(downloadUrl);
 
-      showNotice(`Successfully downloaded ZIP with ${readyItems.length} files and both CSVs!`, 'success');
+      showNotice(`Downloaded ${readyItems.length} files and both CSVs; JPG titles and tags are embedded in their properties.`, 'success');
     } catch (err) {
       console.error(err);
       showNotice(`Failed to build ZIP: ${err.message}`, 'error');
@@ -1569,6 +1574,7 @@ export default function App() {
 
         {/* Center Mode Switcher Tabs */}
         <div
+          className="app-mode-switcher"
           style={{
             display: 'flex',
             alignItems: 'center',
@@ -1652,6 +1658,27 @@ export default function App() {
               NEW
             </span>
           </button>
+
+          <button
+              onClick={() => setActiveTab('friends')}
+              className="btn"
+              style={{
+                padding: '6px 16px',
+                borderRadius: '20px',
+                fontSize: '0.82rem',
+                fontWeight: 700,
+                background: activeTab === 'friends' ? 'linear-gradient(135deg, #059669, #0d9488)' : 'transparent',
+                color: activeTab === 'friends' ? '#fff' : 'var(--text-muted)',
+                border: 'none',
+                boxShadow: activeTab === 'friends' ? '0 2px 10px rgba(16, 185, 129, 0.35)' : 'none',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px'
+              }}
+          >
+              <Users size={14} />
+              Friend Circle
+          </button>
         </div>
 
         <div className="nav-actions">
@@ -1712,10 +1739,17 @@ export default function App() {
             <Settings size={16} />
             Settings
           </button>
+          <React.Suspense fallback={<button type="button" className="account-menu-fallback" onClick={() => setActiveTab('friends')}>Account</button>}>
+            <AccountMenu onOpenFriendCircle={() => setActiveTab('friends')} />
+          </React.Suspense>
         </div>
       </header>
 
-      {activeTab === 'tracker' ? (
+      {activeTab === 'friends' ? (
+        <React.Suspense fallback={<div className="glass-panel" role="status" style={{ padding: '24px' }}>Loading Friend Circle…</div>}>
+          <FriendCircle />
+        </React.Suspense>
+      ) : activeTab === 'tracker' ? (
         <ErrorBoundary title="Adobe Stock Tracker">
           <TrackerView
             onImportToStudio={handleImportFromTracker}
@@ -2031,7 +2065,7 @@ export default function App() {
                 className="btn btn-emerald"
                 onClick={downloadAllAsZip}
                 disabled={isZipping || isCsvZipping || items.filter((i) => i.keywords.length > 0).length === 0}
-                title="Download all files with separate Adobe Stock and Magnific CSVs in one ZIP"
+                title="Download all files with JPG titles and tags embedded in Properties, plus Adobe Stock and Magnific CSVs"
               >
                 {isZipping ? (
                   <>
@@ -2961,8 +2995,8 @@ export default function App() {
                 }}
               >
                 💡 Add multiple keys per engine for automatic failover. Switch engines anytime from the
-                <strong> AI Engine Provider</strong> dropdown in the Control Hub. Keys stay in this browser
-                (localStorage) and are sent through the MetaStock API server when used.
+                <strong> AI Engine Provider</strong> dropdown in the Control Hub. Keys are only kept in this browser
+                (localStorage) and are sent straight to the provider API by the local backend.
               </div>
             </div>
 

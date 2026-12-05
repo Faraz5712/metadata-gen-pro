@@ -20,11 +20,15 @@ This automatically starts both the local backend server and Vite frontend, and o
 
 ## ☁️ Cloud Hosting (Render)
 
-The repository includes a `render.yaml` Blueprint for deploying both the React app and its API server as one service. In Render, create a new Blueprint and connect this GitHub repository; Render will build and deploy the `master` branch. The free service may take a short time to wake after being idle.
+The project includes a `render.yaml` Blueprint for deploying both the React app and its API server as one service. In Render, create a new Blueprint and connect the GitHub repository containing this project. The free service may take a short time to wake after being idle. This local workspace must first be pushed to a GitHub repository; it is not currently connected to one.
 
-No AI key is bundled with the deployment. Add Groq, Gemini, or OpenAI keys in **Settings**; each key stays in that browser's `localStorage` and is sent to the API server only when used. The key manager links to each provider's official key page and includes short setup instructions.
+No AI key is bundled with the deployment. After opening the hosted app, add your own Groq, Gemini, or OpenAI key in **Settings**. Keys entered there are kept in your browser and sent to the server only when you use the related feature.
 
-**Vercel hosting:** the included `vercel.json` proxies same-origin `/api/*` requests to the Render Express service at `https://meta-fz-4s0j.onrender.com`. If the Render service URL changes, update the rewrite destination in `vercel.json`. The Vercel project root must be the repository root. Render's free service may sleep when idle and take a short time to wake.
+### Updating an existing live deployment
+- Local edits do not change the hosted app automatically. After the Render Blueprint is connected to GitHub, commit and push code changes to the deployment branch; `render.yaml` enables Render auto-deploy, which rebuilds and restarts the service.
+- Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` once in Render's environment settings. Keep `.env` out of GitHub. If those values change, update them in Render and redeploy.
+- Code deployment does not apply database changes. If a change requires a Supabase schema update, apply the corresponding SQL in the Supabase SQL Editor separately, following the migration instructions for that change.
+- After making a local change, run `npm run build` before pushing. Check the Render deploy log and the hosted app after the deploy completes.
 
 ---
 
@@ -54,6 +58,7 @@ No AI key is bundled with the deployment. Add Groq, Gemini, or OpenAI keys in **
 
 ### 5. In-File IPTC / EXIF Ingestion (For JPEGs)
 - One-click **"Embed IPTC & Download"**: Injects the Title, Description, and Keywords directly into the JPEG file headers (`XPTitle`, `XPKeywords`, `ImageDescription`).
+- **Download All ZIP** also embeds each generated JPEG's Title, Tags, and 5-star Rating in Windows File Explorer Properties > Details; an embedding failure is reported instead of silently including an untagged JPEG.
 - When uploaded to Adobe Stock or Shutterstock, the metadata **auto-populates with zero typing required!**
 
 ### 6. 1-Click Platform CSV Exporters
@@ -77,6 +82,23 @@ No AI key is bundled with the deployment. Add Groq, Gemini, or OpenAI keys in **
 - Also works as a standalone tab: **drop any image** (JPG/PNG/WebP) to get a prompt.
 - Returns a dense main prompt, negative prompt, plus ready-to-paste **Midjourney**, **DALL·E 3** and **Stable Diffusion** variants, colour palette, keywords, camera/lighting notes and accuracy tips. Brand names, logos and readable text are excluded automatically.
 - Uses the same engine/key pool as metadata generation (Groq, Gemini or OpenAI); Groq's available vision model is resolved dynamically per key.
+
+### 9. Friend Circle + Remote Screen Support
+- Sign up or sign in with email/password and choose a unique username. The account profile identifies each signed-in user; email addresses are not shown to other users.
+- Find users by username, send/accept friend requests, and exchange persisted direct messages with accepted friends. Supabase Row Level Security restricts each conversation to its two participants.
+- Share private files with an accepted friend through a non-public Supabase Storage bucket. Each file is limited to 20 MB, and downloads use short-lived signed URLs. Storage usage is subject to Supabase's free-tier quota.
+- Create a one-time support code and share it out of band with one signed-in viewer. The host chooses when to share and can end the session; the viewer can only see the selected screen.
+- Support signaling runs over a WebSocket and WebRTC uses a public STUN service. Direct connections may fail on restrictive networks; no TURN relay is included. WebRTC can reveal network addresses to the peer and STUN provider.
+- This feature does not provide remote input or unattended device access. Only accept friend requests and download files from people you trust.
+- Support sessions are temporary and expire after 15 minutes. A viewer code is a bearer invitation; only share it with the intended person.
+
+#### Friend Circle account setup
+1. Create a Supabase project and run [`supabase/schema.sql`](./supabase/schema.sql) in its SQL Editor. If the project was already configured for Friend Circle, run the updated SQL again to add friend requests, chat, and private file storage.
+2. Copy `.env.example` to `.env` in the project root and fill in the Supabase Project URL and publishable/anon key. These two values are public client configuration; do not put a service-role key in the app.
+3. In Supabase Auth, set the Site URL and allowed redirect URLs for local development and the deployed HTTPS site. Email confirmation can be enabled for sign-up.
+4. When deploying the Render Blueprint, set the same `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` environment values when prompted. The server verifies access tokens and reads each user's profile through Supabase RLS.
+5. Supabase stores account profiles, friend requests, messages, and uploaded files. Its free tier has usage/storage limits; this is intended for a small group, not unlimited hosting.
+6. Use your own email account to create the Supabase/Render accounts. Never share its password or send it in chat.
 
 
 ---

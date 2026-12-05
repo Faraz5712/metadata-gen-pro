@@ -3,10 +3,14 @@ services:
     name: meta-fz
     runtime: node
     plan: free
-    buildCommand: npm ci && npm --prefix server ci && npm --prefix client ci --include=dev && npm run build
+    buildCommand: npm ci && npm --prefix server ci && npm --prefix client ci && npm run build
     startCommand: npm start
     healthCheckPath: /api/health
     autoDeploy: true
     envVars:
-      - key: NODE_ENV
-        value: production
+      - key: TRUST_PROXY
+        value: "true"
+      - key: VITE_SUPABASE_URL
+        sync: false
+      - key: VITE_SUPABASE_ANON_KEY
+        sync: false

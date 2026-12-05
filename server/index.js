@@ -1,4 +1,5 @@
 import express from 'express';
+import { createServer } from 'http';
 import cors from 'cors';
 import multer from 'multer';
 import dotenv from 'dotenv';
@@ -16,6 +17,7 @@ import { generatePromptForAsset, generatePromptForImage } from './services/promp
 import { searchTracker } from './services/trackerService.js';
 import { scanAssets, findCrossSiteForAsset, CROSS_SITE_DEFS, DEFAULT_TARGETS } from './services/crossSiteService.js';
 import { runAdobeStockPreFlight } from './services/adobeStockInspector.js';
+import { createSupportSignaling, isAllowedSupportOrigin } from './services/supportSignaling.js';
 
 dotenv.config();
 
@@ -24,14 +26,131 @@ const __dirname = path.dirname(__filename);
 
 const app = express();
 const PORT = process.env.PORT || 3001;
+app.set('trust proxy', process.env.TRUST_PROXY === 'true' ? 1 : false);
 
 app.use(cors());
 app.use(express.json({ limit: '60mb' }));
 app.use(express.urlencoded({ extended: true, limit: '60mb' }));
 
+const httpServer = createServer(app);
+const supportSignaling = createSupportSignaling(httpServer);
+const allowedSupportOrigins = new Set(
+  (process.env.SUPPORT_ALLOWED_ORIGINS || '').split(',').map((origin) => origin.trim()).filter(Boolean)
+);
+
+async function authenticateSupabaseRequest(req) {
+  const authorization = req.get('authorization') || '';
+  const tokenMatch = authorization.match(/^Bearer ([A-Za-z0-9._-]{20,8192})$/);
+  if (!tokenMatch) {
+    const error = new Error('Sign in before starting or joining screen support.');
+    error.statusCode = 401;
+    throw error;
+  }
+
+  const projectUrlValue = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
+  const anonKey = process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY;
+  if (!projectUrlValue || !anonKey) {
+    const error = new Error('Supabase is not configured on the server yet.');
+    error.statusCode = 503;
+    throw error;
+  }
+
+  let projectUrl;
+  try {
+    projectUrl = new URL(projectUrlValue);
+  } catch {
+    const error = new Error('The Supabase project URL is invalid.');
+    error.statusCode = 503;
+    throw error;
+  }
+  if (projectUrl.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(projectUrl.hostname)) {
+    const error = new Error('Supabase must use HTTPS.');
+    error.statusCode = 503;
+    throw error;
+  }
+
+  const headers = {
+    apikey: anonKey,
+    Authorization: `Bearer ${tokenMatch[1]}`,
+  };
+  const authResponse = await fetch(new URL('/auth/v1/user', projectUrl), {
+    headers,
+    signal: AbortSignal.timeout(8000),
+    cache: 'no-store',
+  });
+  if (!authResponse.ok) {
+    const error = new Error('Your login session is invalid or expired. Please sign in again.');
+    error.statusCode = 401;
+    throw error;
+  }
+
+  const user = await authResponse.json();
+  if (!user?.id) {
+    const error = new Error('The login provider returned an invalid user.');
+    error.statusCode = 401;
+    throw error;
+  }
+
+  const profileUrl = new URL('/rest/v1/profiles', projectUrl);
+  profileUrl.searchParams.set('id', `eq.${user.id}`);
+  profileUrl.searchParams.set('select', 'id,username,display_name');
+  const profileResponse = await fetch(profileUrl, {
+    headers,
+    signal: AbortSignal.timeout(8000),
+    cache: 'no-store',
+  });
+  if (!profileResponse.ok) {
+    const error = new Error('Could not verify your profile. Check the Supabase profile table and access policies.');
+    error.statusCode = 502;
+    throw error;
+  }
+  const profiles = await profileResponse.json();
+  const profile = Array.isArray(profiles) ? profiles[0] : null;
+  if (!profile?.id || !profile.username || !profile.display_name) {
+    const error = new Error('Your profile is missing. Apply the Supabase schema and sign in again.');
+    error.statusCode = 403;
+    throw error;
+  }
+  return {
+    id: profile.id,
+    username: profile.username,
+    displayName: profile.display_name,
+  };
+}
+
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 60 * 1024 * 1024 } // 60MB max per file
+});
+
+app.post('/api/support/sessions', async (req, res) => {
+  const origin = req.get('origin');
+  if (origin && !isAllowedSupportOrigin(origin, req.get('host'), allowedSupportOrigins)) {
+    return res.status(403).json({ error: 'This origin is not allowed to start support sessions.' });
+  }
+  try {
+    const identity = await authenticateSupabaseRequest(req);
+    res.status(201).json(supportSignaling.createSession(req.ip, identity));
+  } catch (error) {
+    const status = error.statusCode || 502;
+    if (status >= 500) console.error('Remote support authentication error:', error.message);
+    res.status(status).json({ error: error.message || 'Could not create support session.' });
+  }
+});
+
+app.post('/api/support/sessions/:code/join', async (req, res) => {
+  const origin = req.get('origin');
+  if (origin && !isAllowedSupportOrigin(origin, req.get('host'), allowedSupportOrigins)) {
+    return res.status(403).json({ error: 'This origin is not allowed to join support sessions.' });
+  }
+  try {
+    const identity = await authenticateSupabaseRequest(req);
+    res.json(supportSignaling.reserveViewer(req.params.code, identity));
+  } catch (error) {
+    const status = error.statusCode || 502;
+    if (status >= 500) console.error('Remote support join authentication error:', error.message);
+    res.status(status).json({ error: error.message || 'Could not join support session.' });
+  }
 });
 
 /**
@@ -843,6 +962,6 @@ app.get('*', (req, res) => {
   res.sendFile(indexPath);
 });
 
-app.listen(PORT, () => {
+httpServer.listen(PORT, () => {
   console.log(`🚀 MetaStock AI Backend Server running on http://localhost:${PORT}`);
 });
